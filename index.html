@@ -681,16 +681,33 @@ function showScreen(name) {
 })();
 
 /* ======================= ВХОД ======================= */
+/* Проверка доступа: сначала через серверную функцию (обходит RLS),
+   затем — обычной выборкой, и только потом показываем ошибку */
+async function resolveAccess(user) {
+  let rpcErr = null;
+  try {
+    const r = await sb.rpc('current_role');
+    if (!r.error && r.data) return { role: r.data };
+    if (r.error) rpcErr = r.error.message;
+  } catch (e) { rpcErr = e.message; }
+
+  const q = await sb.from('members').select('role,email').eq('user_id', user.id).maybeSingle();
+  if (q.data) return { role: q.data.role, email: q.data.email };
+
+  const detail = [q.error && q.error.message, rpcErr].filter(Boolean).join(' · ');
+  return { error: detail || ('в таблице members нет записи для ' + (user.email || 'этого аккаунта')) };
+}
+
 async function enter(s) {
   session = s;
-  const { data: mem } = await sb.from('members').select('role,email').eq('user_id', s.user.id).maybeSingle();
-  if (!mem) {
+  const acc = await resolveAccess(s.user);
+  if (acc.error) {
     await sb.auth.signOut();
     showScreen('login');
-    return loginError('У этого аккаунта нет доступа к панели. Добавьте его в таблицу members.');
+    return loginError('Нет доступа к панели. Причина: ' + acc.error);
   }
-  S.role = mem.role;
-  S.email = s.user.email || mem.email || '';
+  S.role = acc.role;
+  S.email = s.user.email || acc.email || '';
   showScreen('app');
   document.getElementById('who').innerHTML =
     esc(S.email) + `<span class="role-tag">${S.role === 'owner' ? 'владелец' : 'зритель'}</span>`;
