@@ -233,7 +233,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </div>
     <h1 class="auth-title">Подключение к базе</h1>
     <p class="auth-desc">Вставьте два значения из вашего проекта Supabase. Это делается один раз — они сохранятся в этом браузере.</p>
-    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v3 · без внешних запросов</div>
+    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v4 · ручной ввод статистики</div>
     <div class="err" id="setup-err"></div>
     <div class="field">
       <label>Project URL</label>
@@ -349,13 +349,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
       <div class="page-head">
         <div>
           <div class="page-title">Каналы</div>
-          <div class="page-sub">Подписчики и просмотры подтягиваются из YouTube</div>
+          <div class="page-sub">Цифры вписываются вручную — раз в месяц по каждой карточке</div>
         </div>
         <div style="display:flex;gap:8px">
-          <button class="btn" id="btn-refresh-all">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7"/><path d="M21 3v6h-6"/></svg>
-            Обновить статистику
-          </button>
           <button class="btn btn-primary owner-only" id="btn-add-channel">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
             Добавить канал
@@ -421,19 +417,6 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
       <div class="row2" style="align-items:start;gap:16px">
         <div>
           <div class="card card-pad set-block">
-            <div class="set-h">Ключ YouTube API</div>
-            <div class="set-d">Нужен, чтобы подтягивать подписчиков и просмотры. Ключ хранится только в этом браузере и никому не отправляется.</div>
-            <div class="field" style="margin-bottom:10px">
-              <input class="input" id="yt-key" placeholder="AIza…" autocomplete="off" spellcheck="false">
-            </div>
-            <div style="display:flex;gap:8px">
-              <button class="btn btn-primary btn-sm" id="yt-save">Сохранить ключ</button>
-              <button class="btn btn-sm" id="yt-test">Проверить</button>
-            </div>
-            <p class="hint" style="margin-top:12px" id="yt-status"></p>
-          </div>
-
-          <div class="card card-pad set-block">
             <div class="set-h">Смена пароля</div>
             <div class="set-d">Новый пароль для вашего аккаунта.</div>
             <div class="field"><label>Новый пароль</label><input class="input" type="password" id="new-pass" placeholder="минимум 6 символов"></div>
@@ -470,7 +453,6 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
           <div class="card card-pad set-block">
             <div class="set-h">Подключение</div>
             <div class="kv"><span>Supabase</span><span id="set-url" style="font-family:monospace;font-size:12px"></span></div>
-            <div class="kv"><span>Последнее обновление статистики</span><span id="set-last"></span></div>
             <button class="btn btn-sm btn-danger" style="margin-top:14px" id="reset-cfg">Отключить базу</button>
           </div>
         </div>
@@ -645,7 +627,7 @@ function toast(msg, isErr) {
 let sb = null;
 let session = null;
 const S = {
-  channels: [], deals: [], costs: [], snaps: [],
+  channels: [], deals: [], costs: [], snaps: [], stats: [],
   role: 'viewer', email: '', view: 'dashboard', period: 'month',
   charts: {}, dealFilter: '', costFilter: ''
 };
@@ -714,7 +696,6 @@ async function enter(s) {
   applyRole();
   await loadAll();
   renderAll();
-  if (S.role === 'owner') autoRefresh();
 }
 
 function applyRole() {
@@ -730,36 +711,52 @@ function loginError(msg) {
 
 /* ======================= ЗАГРУЗКА ДАННЫХ ======================= */
 async function loadAll() {
-  const [ch, dl, cs, sn] = await Promise.all([
+  const [ch, dl, cs, sn, stt] = await Promise.all([
     sb.from('channels').select('*').order('created_at', { ascending: true }),
     sb.from('deals').select('*').order('created_at', { ascending: false }),
     sb.from('costs').select('*').order('spent_on', { ascending: false }),
-    sb.from('stat_snapshots').select('*').order('snapshot_date', { ascending: true })
+    sb.from('stat_snapshots').select('*').order('snapshot_date', { ascending: true }),
+    sb.from('channel_stats').select('*')
   ]);
-  const err = ch.error || dl.error || cs.error || sn.error;
+  const err = ch.error || dl.error || cs.error;
   if (err) { toast('Ошибка загрузки: ' + err.message, true); return; }
   S.channels = ch.data || [];
   S.deals = dl.data || [];
   S.costs = cs.data || [];
   S.snaps = sn.data || [];
+  S.stats = stt.error ? [] : (stt.data || []);
+  if (stt.error) console.warn('channel_stats:', stt.error.message);
 }
 
 /* ======================= СТАТИСТИКА КАНАЛА ======================= */
+const monthKey = d => ((d || today()).slice(0, 7)) + '-01';
+
+function latestStat(channelId) {
+  const rows = S.stats.filter(x => x.channel_id === channelId);
+  if (!rows.length) return null;
+  return rows.sort((a, b) => String(b.month).localeCompare(String(a.month)))[0];
+}
+
 function channelStat(channelId) {
-  const rows = S.snaps.filter(x => x.channel_id === channelId);
-  if (!rows.length) return { subs: null, views: null, spanDays: 0, lastDate: null };
-  const last = rows[rows.length - 1];
-  const target = addDays(last.snapshot_date, -30);
-  let base = null;
-  for (const r of rows) if (r.snapshot_date <= target) base = r;
+  const s = latestStat(channelId);
   return {
-    subs: last.subscribers,
-    views: base ? (Number(last.total_views) - Number(base.total_views)) : null,
-    spanDays: base ? daysBetween(base.snapshot_date, last.snapshot_date) : daysBetween(rows[0].snapshot_date, last.snapshot_date),
-    historyDays: daysBetween(rows[0].snapshot_date, last.snapshot_date),
-    lastDate: last.snapshot_date
+    subs: s ? s.subscribers : null,
+    views: s ? s.views : null,
+    month: s ? String(s.month).slice(0, 7) : null
   };
 }
+
+function fmtStat(n) {
+  if (n === null || n === undefined || n === '') return '—';
+  n = Number(n);
+  return Math.abs(n) >= 100000 ? fmtShort(n) : _num.format(n);
+}
+
+function monthLabel(m) {
+  if (!m) return '';
+  return MONTHS[+String(m).slice(5, 7) - 1] + ' ' + String(m).slice(0, 4);
+}
+
 
 /* ======================= РЕНДЕР ВСЕГО ======================= */
 function renderAll() {
@@ -931,7 +928,7 @@ function renderChannels() {
   if (!list.length) {
     host.innerHTML = `<div class="card card-pad empty" style="grid-column:1/-1">
       <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 9.5l5 2.5-5 2.5z"/></svg>
-      Каналов пока нет. Нажмите «Добавить канал» — вставьте ссылку на канал в YouTube.
+      Каналов пока нет. Нажмите «Добавить канал».
     </div>`;
     return;
   }
@@ -940,24 +937,22 @@ function renderChannels() {
     const st = channelStat(c.id);
     const rev = sum(S.deals.filter(d => d.channel_id === c.id && d.status === 'paid'), 'amount');
     const cst = sum(S.costs.filter(x => x.channel_id === c.id), 'amount');
-    const viewsLabel = st.views === null
-      ? (st.historyDays > 0 ? `<span style="font-size:11px;color:var(--muted)">копим (${st.historyDays} дн.)</span>` : '—')
-      : fmtCompact(st.views);
+    const dealsCount = S.deals.filter(d => d.channel_id === c.id).length;
 
     return `<div class="ch-card">
       <div class="ch-top">
         ${c.avatar_url
-          ? `<img class="ch-ava" src="${esc(c.avatar_url)}" alt="" referrerpolicy="no-referrer">`
+          ? `<img class="ch-ava" src="${esc(c.avatar_url)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
           : `<div class="ch-ava-ph">${esc((c.name || '?').slice(0,1).toUpperCase())}</div>`}
         <div style="min-width:0;flex:1">
           <div class="ch-name">${esc(c.name)}</div>
-          <div class="ch-handle">${esc(c.handle || c.yt_channel_id || 'без привязки к YouTube')}</div>
+          <div class="ch-handle">${esc(c.handle || 'ссылка не указана')}</div>
         </div>
       </div>
       <div class="ch-stats">
-        <div><div class="ch-stat-l">Подписчики</div><div class="ch-stat-v">${fmtCompact(st.subs)}</div></div>
-        <div><div class="ch-stat-l">Просмотры</div><div class="ch-stat-v">${viewsLabel}</div></div>
-        <div><div class="ch-stat-l">Сделок</div><div class="ch-stat-v">${S.deals.filter(d => d.channel_id === c.id).length}</div></div>
+        <div><div class="ch-stat-l">Подписчики</div><div class="ch-stat-v">${fmtStat(st.subs)}</div></div>
+        <div><div class="ch-stat-l">Просмотры</div><div class="ch-stat-v">${fmtStat(st.views)}</div></div>
+        <div><div class="ch-stat-l">Сделок</div><div class="ch-stat-v">${dealsCount}</div></div>
       </div>
       <div class="ch-money">
         <span style="color:var(--muted)">Доход <b class="pos">${fmtMoney(rev)}</b></span>
@@ -968,16 +963,18 @@ function renderChannels() {
         <b class="${rev - cst >= 0 ? 'pos' : 'neg'}">${fmtMoney(rev - cst)}</b>
       </div>
       <div class="ch-actions">
-        <button class="btn btn-sm" data-ch-refresh="${c.id}">Обновить</button>
+        <button class="btn btn-sm owner-only" data-ch-stats="${c.id}">Вписать цифры</button>
         <button class="btn btn-sm owner-only" data-ch-edit="${c.id}">Изменить</button>
         <button class="btn btn-sm btn-danger owner-only" data-ch-del="${c.id}">Удалить</button>
       </div>
-      ${st.lastDate ? `<div style="font-size:11px;color:var(--muted);margin-top:-6px">Данные на ${fmtDate(st.lastDate)}</div>` : ''}
+      ${st.month ? `<div style="font-size:11px;color:var(--muted);margin-top:-6px">Данные за ${monthLabel(st.month)}</div>`
+                 : `<div style="font-size:11px;color:var(--muted);margin-top:-6px">Цифры ещё не вписаны</div>`}
     </div>`;
   }).join('');
 
   applyRole();
 }
+
 
 /* ======================= МОДАЛЬНОЕ ОКНО ======================= */
 function openModal(title, bodyHTML, onSubmit, submitLabel = 'Сохранить') {
@@ -1154,123 +1151,166 @@ function costModal(cost) {
 
 /* ======================= КАНАЛ ======================= */
 function channelModal(ch) {
-  const c = ch || { name: '', yt_channel_id: '', handle: '' };
+  const c = ch || { name: '', handle: '', avatar_url: '' };
+  const st = ch ? latestStat(ch.id) : null;
+
   openModal(ch ? 'Настройки канала' : 'Новый канал', `
-    <div class="field"><label>Название *</label><input class="input" name="name" required value="${esc(c.name)}" placeholder="Например, «Своими руками»"></div>
-    <div class="field">
-      <label>Ссылка на канал в YouTube</label>
-      <input class="input" name="yt" value="${esc(c.yt_channel_id || c.handle || '')}" placeholder="https://www.youtube.com/@niche" spellcheck="false">
-      <div class="hint" style="margin-top:6px">Скопируйте адрес страницы канала в браузере. Подойдёт вид <code>youtube.com/@название</code> или <code>youtube.com/channel/UC…</code></div>
+    <div class="field"><label>Название *</label><input class="input" name="name" required value="${esc(c.name)}" placeholder="ScopeSport"></div>
+
+    <div class="field"><label>Ссылка на канал</label>
+      <input class="input" name="handle" value="${esc(c.handle || '')}" placeholder="youtube.com/@ScopeSport_com">
+      <div class="hint" style="margin-top:6px">Просто для справки — панель её никуда не отправляет.</div>
+    </div>
+
+    <div class="field"><label>Аватарка</label>
+      <div style="display:flex;gap:12px;align-items:center">
+        <div id="ch-ava-box" style="width:54px;height:54px;border-radius:50%;background:#eef0f6;flex:none;overflow:hidden;display:flex;align-items:center;justify-content:center;font-weight:600;color:#8b94a6">
+          ${c.avatar_url ? `<img id="ch-ava-prev" src="${esc(c.avatar_url)}" style="width:100%;height:100%;object-fit:cover" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span id="ch-ava-ph">${esc((c.name || '?').slice(0,1).toUpperCase() || '?')}</span>`}
+        </div>
+        <div style="flex:1;min-width:0">
+          <input type="file" id="ch-ava-file" accept="image/*" style="display:none">
+          <button type="button" class="btn btn-sm" id="ch-ava-btn">Загрузить файл</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="ch-ava-clear" style="color:var(--muted)">Убрать</button>
+        </div>
+      </div>
+      <input class="input" id="ch-ava-url" placeholder="…или вставьте ссылку на картинку" style="margin-top:9px">
+      <input type="hidden" name="avatar_url" id="ch-ava-val" value="${esc(c.avatar_url || '')}">
+    </div>
+
+    <div style="border-top:1px solid #f0f1f6;margin:4px 0 14px"></div>
+    <div class="hint" style="margin-bottom:12px">Цифры можно вписать сейчас или позже — кнопкой «Вписать цифры» на карточке.</div>
+
+    <div class="row3">
+      <div class="field"><label>Месяц</label><input class="input" name="month" type="month" value="${(st ? st.month : monthKey()).slice(0, 7)}"></div>
+      <div class="field"><label>Подписчики</label><input class="input" name="subscribers" type="number" min="0" inputmode="numeric" value="${st && st.subscribers != null ? st.subscribers : ''}" placeholder="12500"></div>
+      <div class="field"><label>Просмотры за месяц</label><input class="input" name="views" type="number" min="0" inputmode="numeric" value="${st && st.views != null ? st.views : ''}" placeholder="340000"></div>
     </div>
   `, async fd => {
-    const name = fd.get('name').trim();
-    const raw = fd.get('yt').trim();
-    const payload = { name };
+    const name = (fd.get('name') || '').trim();
+    if (!name) throw new Error('Укажите название канала');
 
-    if (raw) {
-      let resolved = null;
-      if (ytKey()) { try { resolved = await resolveChannel(raw); } catch (e) { resolved = null; } }
+    const payload = {
+      name,
+      handle: (fd.get('handle') || '').trim() || null,
+      avatar_url: fd.get('avatar_url') || null
+    };
 
-      if (resolved) {
-        payload.yt_channel_id = resolved.id;
-        payload.handle = resolved.snippet?.customUrl || raw;
-        payload.avatar_url = resolved.snippet?.thumbnails?.default?.url || resolved.snippet?.thumbnails?.medium?.url || null;
-        if (!payload.name) payload.name = resolved.snippet.title;
-      } else if (/^UC[\w-]{22}$/.test(raw) || /channel\/(UC[\w-]{22})/.test(raw)) {
-        payload.yt_channel_id = (raw.match(/UC[\w-]{22}/) || [])[0];
-        payload.handle = raw;
-      } else {
-        payload.handle = raw;
-      }
+    let chId = ch ? ch.id : null;
+    if (ch) {
+      const { error } = await sb.from('channels').update(payload).eq('id', ch.id);
+      if (error) throw new Error(error.message);
+    } else {
+      const { data, error } = await sb.from('channels').insert(payload).select('id').single();
+      if (error) throw new Error(error.message);
+      chId = data.id;
     }
 
-    const q = ch ? sb.from('channels').update(payload).eq('id', ch.id) : sb.from('channels').insert(payload);
-    const { error } = await q;
-    if (error) throw new Error(error.message);
+    await saveStats(fd, chId);
     await loadAll(); renderAll();
-    toast(payload.yt_channel_id ? 'Канал сохранён' : 'Канал сохранён, но без привязки к YouTube — проверьте ссылку');
-    if (payload.yt_channel_id) refreshStats([payload]);
+    toast('Канал сохранён');
+  }, 'Сохранить');
+
+  /* ---- аватарка: файл или ссылка ---- */
+  const fileInput = document.getElementById('ch-ava-file');
+  const urlInput  = document.getElementById('ch-ava-url');
+  const hidden    = document.getElementById('ch-ava-val');
+  const box       = document.getElementById('ch-ava-box');
+
+  const showPreview = src => {
+    box.innerHTML = src
+      ? `<img id="ch-ava-prev" src="${esc(src)}" style="width:100%;height:100%;object-fit:cover" referrerpolicy="no-referrer">`
+      : `<span id="ch-ava-ph">?</span>`;
+  };
+
+  if (c.avatar_url && !String(c.avatar_url).startsWith('data:')) urlInput.value = c.avatar_url;
+
+  document.getElementById('ch-ava-btn').onclick = () => fileInput.click();
+
+  document.getElementById('ch-ava-clear').onclick = () => {
+    hidden.value = ''; urlInput.value = '';
+    showPreview('');
+  };
+
+  urlInput.oninput = () => {
+    const v = urlInput.value.trim();
+    hidden.value = v;
+    if (v) showPreview(v);
+  };
+
+  fileInput.onchange = () => {
+    const f = fileInput.files && fileInput.files[0];
+    if (!f) return;
+    squashImage(f, 128, dataUrl => {
+      hidden.value = dataUrl;
+      urlInput.value = '';
+      showPreview(dataUrl);
+    });
+  };
+}
+
+/* Уменьшает картинку до квадрата N×N и возвращает dataURL — чтобы не тащить мегабайты в базу */
+function squashImage(file, size, cb) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height);
+      const sx = (img.width - side) / 2;
+      const sy = (img.height - side) / 2;
+      const cv = document.createElement('canvas');
+      cv.width = size; cv.height = size;
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      cb(cv.toDataURL('image/jpeg', 0.86));
+    };
+    img.onerror = () => cb('');
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+/* Сохранение месячных цифр из формы */
+async function saveStats(fd, channelId) {
+  const m = fd.get('month');
+  const subs = fd.get('subscribers');
+  const views = fd.get('views');
+  if (!m) return;
+  if ((subs === '' || subs === null) && (views === '' || views === null)) return;
+
+  const row = {
+    channel_id: channelId,
+    month: m + '-01',
+    subscribers: (subs === '' || subs === null) ? null : Number(subs),
+    views: (views === '' || views === null) ? null : Number(views)
+  };
+  const { error } = await sb.from('channel_stats').upsert(row, { onConflict: 'channel_id,month' });
+  if (error) throw new Error('Статистика: ' + error.message);
+}
+
+function statsModal(ch) {
+  const st = latestStat(ch.id);
+  openModal('Цифры: ' + ch.name, `
+    <div class="hint" style="margin-bottom:14px">
+      Подписчики — со страницы канала. Просмотры — за месяц, их видно в YouTube Studio → Аналитика → за 28 дней.
+      Достаточно вписывать раз в месяц.
+    </div>
+    <div class="field"><label>Месяц *</label><input class="input" name="month" type="month" required value="${(st ? st.month : monthKey()).slice(0, 7)}"></div>
+    <div class="row2">
+      <div class="field"><label>Подписчики</label><input class="input" name="subscribers" type="number" min="0" inputmode="numeric" value="${st && st.subscribers != null ? st.subscribers : ''}" placeholder="12500"></div>
+      <div class="field"><label>Просмотры за месяц</label><input class="input" name="views" type="number" min="0" inputmode="numeric" value="${st && st.views != null ? st.views : ''}" placeholder="340000"></div>
+    </div>
+  `, async fd => {
+    await saveStats(fd, ch.id);
+    await loadAll(); renderAll();
+    toast('Цифры сохранены');
   }, 'Сохранить');
 }
 
-/* ======================= YOUTUBE API ======================= */
-const ytKey = () => localStorage.getItem(LS_YT) || '';
-
-async function ytCall(params) {
-  const key = ytKey();
-  if (!key) throw new Error('Сначала укажите ключ YouTube API в разделе «Настройки»');
-  const q = new URLSearchParams({ part: 'snippet,statistics', key, ...params });
-  const res = await fetch('https://www.googleapis.com/youtube/v3/channels?' + q.toString());
-  const json = await res.json();
-  if (json.error) throw new Error(json.error.message || 'Ошибка YouTube API');
-  return json.items || [];
-}
-
-async function ytFetchStats(ids) {
-  const out = [];
-  for (let i = 0; i < ids.length; i += 50) {
-    const items = await ytCall({ id: ids.slice(i, i + 50).join(',') });
-    out.push(...items);
-  }
-  return out;
-}
-
-async function resolveChannel(raw) {
-  const m = raw.match(/UC[\w-]{22}/);
-  if (m) { const items = await ytCall({ id: m[0] }); return items[0] || null; }
-  const h = raw.match(/@([\w.\u0400-\u04FF-]+)/);
-  if (h) { const items = await ytCall({ forHandle: '@' + h[1] }); return items[0] || null; }
-  if (/^[\w.\-]+$/.test(raw)) { const items = await ytCall({ forHandle: '@' + raw }); return items[0] || null; }
-  return null;
-}
-
-async function refreshStats(targets) {
-  if (S.role !== 'owner') { toast('Обновлять статистику может только владелец', true); return; }
-  const src = targets && targets.length ? targets : S.channels;
-  const withIds = src.filter(c => c.yt_channel_id);
-  if (!withIds.length) { toast('Нет каналов с привязкой к YouTube', true); return; }
-  if (!ytKey()) { toast('Укажите ключ YouTube API в Настройках', true); return; }
-
-  toast('Обновляю статистику…');
-  try {
-    const items = await ytFetchStats(withIds.map(c => c.yt_channel_id));
-    const d = today();
-    const rows = items.map(it => {
-      const ch = S.channels.find(c => c.yt_channel_id === it.id) || withIds.find(c => c.yt_channel_id === it.id);
-      if (!ch) return null;
-      return {
-        channel_id: ch.id, snapshot_date: d,
-        subscribers: Number(it.statistics.subscriberCount) || 0,
-        total_views: Number(it.statistics.viewCount) || 0,
-        video_count: Number(it.statistics.videoCount) || 0
-      };
-    }).filter(Boolean);
-    if (!rows.length) throw new Error('YouTube не вернул данные — проверьте ссылки на каналы');
-    const { error } = await sb.from('stat_snapshots').upsert(rows, { onConflict: 'channel_id,snapshot_date' });
-    if (error) throw new Error(error.message);
-    localStorage.setItem(LS_REFRESH, String(Date.now()));
-    await loadAll(); renderAll();
-    toast('Статистика обновлена');
-  } catch (err) { toast(err.message, true); }
-}
-
-async function autoRefresh() {
-  if (!ytKey()) return;
-  const last = Number(localStorage.getItem(LS_REFRESH) || 0);
-  if (Date.now() - last < 20 * 3600 * 1000) return;
-  if (!S.channels.some(c => c.yt_channel_id)) return;
-  await refreshStats();
-}
 
 /* ======================= НАСТРОЙКИ ======================= */
 function renderSettings() {
-  document.getElementById('yt-key').value = ytKey();
   const cfg = getCfg();
   document.getElementById('set-url').textContent = cfg ? cfg.url.replace('https://', '') : '—';
-  const last = Number(localStorage.getItem(LS_REFRESH) || 0);
-  document.getElementById('set-last').textContent = last
-    ? new Date(last).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-    : 'ещё не было';
   document.getElementById('share-link').value = cfg
     ? `${location.origin}${location.pathname}?sb=${encodeURIComponent(cfg.url)}&key=${encodeURIComponent(cfg.key)}`
     : '';
@@ -1318,9 +1358,8 @@ document.addEventListener('click', async (e) => {
   if (el.id === 'btn-add-channel') return channelModal();
   if (el.id === 'btn-add-deal') return dealModal();
   if (el.id === 'btn-add-cost') return costModal();
-  if (el.id === 'btn-refresh-all') return refreshStats();
 
-  if (d.chRefresh) return refreshStats(S.channels.filter(c => c.id === d.chRefresh));
+  if (d.chStats) return statsModal(S.channels.find(c => c.id === d.chStats));
   if (d.chEdit) return channelModal(S.channels.find(c => c.id === d.chEdit));
 
   if (d.chDel) {
@@ -1344,32 +1383,6 @@ document.addEventListener('click', async (e) => {
     const { error } = await sb.from('costs').delete().eq('id', d.costDel);
     if (error) return toast(error.message, true);
     await loadAll(); renderAll(); return toast('Расход удалён');
-  }
-
-  if (el.id === 'yt-save') {
-    const k = document.getElementById('yt-key').value.trim();
-    if (!k) { localStorage.removeItem(LS_YT); return toast('Ключ удалён'); }
-    localStorage.setItem(LS_YT, k);
-    toast('Ключ сохранён');
-    return;
-  }
-
-  if (el.id === 'yt-test') {
-    const k = document.getElementById('yt-key').value.trim();
-    if (!k) return toast('Введите ключ', true);
-    localStorage.setItem(LS_YT, k);
-    const st = document.getElementById('yt-status');
-    st.textContent = 'Проверяю…';
-    try {
-      const ch = S.channels.find(c => c.yt_channel_id);
-      const items = await ytCall(ch ? { id: ch.yt_channel_id } : { forHandle: '@mrbeast' });
-      st.textContent = `Ключ работает. Тестовый запрос вернул: ${items[0] ? items[0].snippet.title : 'ничего'}`;
-      toast('Ключ рабочий');
-    } catch (err) {
-      st.textContent = 'Ошибка: ' + err.message;
-      toast(err.message, true);
-    }
-    return;
   }
 
   if (el.id === 'pass-save') {
