@@ -8,7 +8,7 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --bg:#0b0e14; --card:#141922; --card2:#1a202b; --card3:#212a37;
+  --bg:#0b0e14; --card:rgba(20,25,34,.86); --card2:#1a202b; --card3:#212a37;
   --border:#232b39; --border2:#2c3546;
   --text:#e8ebf2; --muted:#8b95a7; --dim:#6d7789;
   --accent:#7c7bff; --accent-soft:#232449;
@@ -24,6 +24,44 @@ body{
   -webkit-font-smoothing:antialiased;
 }
 .hidden{display:none !important}
+/* ---------- космический фон ----------
+   Только transform и opacity: анимация идёт на видеокарте,
+   градиенты вместо блюра — процессор не нагружается. */
+.nebula{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;
+  background:radial-gradient(125% 105% at 50% -15%,#101426 0%,#0b0e14 52%,#07090e 100%)}
+.nb{position:absolute;border-radius:50%;will-change:transform;transform:translate3d(0,0,0)}
+.nb1{width:56vw;height:56vw;left:-16vw;top:-20vw;
+  background:radial-gradient(circle,rgba(124,123,255,.22) 0%,rgba(124,123,255,.11) 30%,rgba(124,123,255,0) 66%);
+  animation:neb-drift-a 46s ease-in-out infinite}
+.nb2{width:50vw;height:50vw;right:-13vw;top:4vh;
+  background:radial-gradient(circle,rgba(34,211,238,.15) 0%,rgba(34,211,238,.07) 32%,rgba(34,211,238,0) 68%);
+  animation:neb-drift-b 58s ease-in-out infinite}
+.nb3{width:46vw;height:46vw;left:20vw;bottom:-22vw;
+  background:radial-gradient(circle,rgba(192,132,252,.16) 0%,rgba(192,132,252,.07) 32%,rgba(192,132,252,0) 68%);
+  animation:neb-drift-c 52s ease-in-out infinite}
+.nb4{width:34vw;height:34vw;left:46vw;top:36vh;
+  background:radial-gradient(circle,rgba(61,220,151,.09) 0%,rgba(61,220,151,.04) 34%,rgba(61,220,151,0) 68%);
+  animation:neb-drift-d 64s ease-in-out infinite}
+.nb-stars{position:absolute;inset:0;opacity:.34;background-repeat:repeat;background-size:520px 520px;
+  background-image:
+    radial-gradient(1.1px 1.1px at 12% 24%,rgba(255,255,255,.9) 0%,rgba(255,255,255,0) 100%),
+    radial-gradient(1px 1px at 62% 12%,rgba(255,255,255,.75) 0%,rgba(255,255,255,0) 100%),
+    radial-gradient(1.1px 1.1px at 34% 78%,rgba(255,255,255,.85) 0%,rgba(255,255,255,0) 100%),
+    radial-gradient(1px 1px at 86% 62%,rgba(255,255,255,.6) 0%,rgba(255,255,255,0) 100%),
+    radial-gradient(.9px .9px at 48% 44%,rgba(255,255,255,.55) 0%,rgba(255,255,255,0) 100%),
+    radial-gradient(1px 1px at 72% 88%,rgba(255,255,255,.5) 0%,rgba(255,255,255,0) 100%);
+  animation:neb-twinkle 11s ease-in-out infinite alternate}
+@keyframes neb-drift-a{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(5vw,4vh,0) scale(1.07)}}
+@keyframes neb-drift-b{0%,100%{transform:translate3d(0,0,0) scale(1.04)}50%{transform:translate3d(-5vw,5vh,0) scale(1)}}
+@keyframes neb-drift-c{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(-4vw,-5vh,0) scale(1.09)}}
+@keyframes neb-drift-d{0%,100%{transform:translate3d(0,0,0) scale(.95)}50%{transform:translate3d(5vw,-4vh,0) scale(1.06)}}
+@keyframes neb-twinkle{0%{opacity:.22}100%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){.nb,.nb-stars{animation:none !important}}
+
+/* Контент выше фона */
+#scr-boot,#scr-setup,#scr-login,#scr-app{position:relative;z-index:1}
+#modal-root{position:relative;z-index:60}
+
 @keyframes spin{to{transform:rotate(360deg)}}
 .spinner{width:26px;height:26px;border-radius:50%;border:2.5px solid #2a3142;border-top-color:var(--accent);animation:spin .8s linear infinite;margin:0 auto}
 button{font-family:inherit;font-size:inherit;cursor:pointer;border:none;background:none;color:inherit}
@@ -65,7 +103,7 @@ input[type="month"]::-webkit-calendar-picker-indicator{filter:invert(.75)}
 
 .screen-center{
   min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
-  background:radial-gradient(900px 460px at 50% -10%,#1b1d42 0%,transparent 62%),var(--bg);
+  background:transparent;
 }
 .auth-card{
   width:100%;max-width:410px;background:var(--card);border:1px solid var(--border);
@@ -245,6 +283,14 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 </style>
 </head>
 <body>
+<div class="nebula" aria-hidden="true">
+  <span class="nb nb1"></span>
+  <span class="nb nb2"></span>
+  <span class="nb nb3"></span>
+  <span class="nb nb4"></span>
+  <span class="nb-stars"></span>
+</div>
+
 
 <!-- ============ 1. НАСТРОЙКА (первый запуск) ============ -->
 <div id="scr-boot" class="screen-center">
@@ -262,7 +308,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </div>
     <h1 class="auth-title">Подключение к базе</h1>
     <p class="auth-desc">Вставьте два значения из вашего проекта Supabase. Это делается один раз — они сохранятся в этом браузере.</p>
-    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v10</div>
+    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v11</div>
     <div class="err" id="setup-err"></div>
     <div class="field">
       <label>Project URL</label>
@@ -684,7 +730,7 @@ const STATUSES = {
   negotiation:'Переговоры', signed:'Подписано', delivered:'Сдано',
   paid:'Оплачено', cancelled:'Отменено'
 };
-const VERSION = 'v10';
+const VERSION = 'v11';
 const LS_DATA = 'ytpanel.data.v1';
 
 const PALETTE = ['#7c7bff','#f5b942','#3ddc97','#ff7b8a','#4fb8f5','#c084fc','#fb923c','#22d3ee'];
@@ -781,6 +827,13 @@ const withTimeout = (promise, ms) => Promise.race([
 /* ======================= ЗАПУСК ======================= */
 (async function boot() {
   showVersion();
+
+  /* Любая необработанная ошибка — видимой плашкой, а не молчанием */
+  window.addEventListener('unhandledrejection', ev => {
+    const m = (ev.reason && ev.reason.message) ? ev.reason.message : 'неизвестная ошибка';
+    console.error('Необработанная ошибка:', ev.reason);
+    try { toast('Ошибка: ' + m, true); } catch (e) {}
+  });
 
   const q = new URLSearchParams(location.search);
   if (q.get('sb') && q.get('key')) {
@@ -1096,12 +1149,20 @@ function latestStat(channelId) {
 }
 
 function channelStat(channelId) {
-  const s = latestStat(channelId);
-  return {
-    subs: s ? s.subscribers : null,
-    views: s ? s.views : null,
-    month: s ? String(s.month).slice(0, 7) : null
-  };
+  const rows = S.stats.filter(x => x.channel_id === channelId);
+  if (!rows.length) return { subs: null, views: null, month: null };
+
+  const sorted = rows.slice().sort((a, b) => String(a.month).localeCompare(String(b.month)));
+
+  /* Обе величины накопительные: сумма помесячных значений */
+  let subs = 0, views = 0;
+  sorted.forEach(x => {
+    subs += Number(x.subscribers) || 0;
+    views += Number(x.views) || 0;
+  });
+
+  const last = sorted[sorted.length - 1];
+  return { subs, views, month: String(last.month).slice(0, 7) };
 }
 
 function fmtStat(n) {
@@ -1360,12 +1421,12 @@ function drawStatLines(el, field) {
     .filter(s => shown.some(c => c.id === s.channel_id))
     .map(s => String(s.month).slice(0, 7)))].sort().slice(-12);
 
-  /* Считаем две серии на канал:
-     «за месяц» — сколько добавилось именно в этот месяц
-     «всего»    — накопленная величина на конец месяца */
+  /* Считаем две серии на канал так же, как для просмотров:
+     «за месяц» — цифра, вписанная за этот месяц
+     «всего»    — накопленная сумма по всем месяцам */
   function series(c) {
     const monthly = [], total = [];
-    let prev = null, running = 0;
+    let running = 0;
 
     for (const k of keys) {
       const r = statFor(c.id, k);
@@ -1373,15 +1434,9 @@ function drawStatLines(el, field) {
 
       if (v == null) { monthly.push(null); total.push(null); continue; }
 
-      if (field === 'subscribers') {
-        monthly.push(prev == null ? v : v - prev);
-        total.push(v);
-        prev = v;
-      } else {
-        running += v;
-        monthly.push(v);
-        total.push(running);
-      }
+      running += v;
+      monthly.push(v);
+      total.push(running);
     }
     return { monthly, total };
   }
@@ -1673,6 +1728,50 @@ function renderDeals() {
   applyRole();
 }
 
+function dealModal(deal) {
+  const x = deal || { brand:'', title:'', channel_id:'', status:'negotiation', amount:'', signed_on:'', publish_on:'', paid_on:'', notes:'' };
+
+  openModal(deal ? 'Сделка' : 'Новая сделка', `
+    <div class="row2">
+      <div class="field"><label>Бренд *</label><input class="input" name="brand" required value="${esc(x.brand || '')}" placeholder="Бренд или агентство"></div>
+      <div class="field"><label>Сумма, ₽ *</label><input class="input" name="amount" type="number" step="0.01" min="0" required value="${x.amount === '' ? '' : x.amount}" placeholder="120000"></div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>Канал</label><select class="input" name="channel_id">${channelOptions(x.channel_id)}</select></div>
+      <div class="field"><label>Статус</label><select class="input" name="status">
+        ${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}
+      </select></div>
+    </div>
+    <div class="field"><label>Название / формат</label><input class="input" name="title" value="${esc(x.title || '')}" placeholder="Интеграция в видео"></div>
+    <div class="row2">
+      <div class="field"><label>Подписано</label><input class="input" name="signed_on" type="date" value="${x.signed_on || ''}"></div>
+      <div class="field"><label>Публикация</label><input class="input" name="publish_on" type="date" value="${x.publish_on || ''}"></div>
+    </div>
+    <div class="field"><label>Оплачено</label><input class="input" name="paid_on" type="date" value="${x.paid_on || ''}"></div>
+    <div class="field"><label>Заметки</label><textarea class="input" name="notes" placeholder="ТЗ, дедлайны, контакты">${esc(x.notes || '')}</textarea></div>
+  `, async fd => {
+    const payload = {
+      brand: (fd.get('brand') || '').trim(),
+      title: (fd.get('title') || '').trim() || null,
+      channel_id: fd.get('channel_id') || null,
+      status: fd.get('status') || 'negotiation',
+      amount: Number(fd.get('amount')) || 0,
+      signed_on: fd.get('signed_on') || null,
+      publish_on: fd.get('publish_on') || null,
+      paid_on: fd.get('paid_on') || null,
+      notes: (fd.get('notes') || '').trim() || null
+    };
+    if (!payload.brand) throw new Error('Укажите бренд');
+
+    const q = deal ? sb.from('deals').update(payload).eq('id', deal.id) : sb.from('deals').insert(payload);
+    const { error } = await q;
+    if (error) throw new Error(error.message);
+
+    await loadAll(); renderAll();
+    toast('Сделка сохранена');
+  });
+}
+
 /* ======================= РАСХОДЫ ======================= */
 function renderCosts() {
   const total = sum(S.costs, 'amount');
@@ -1910,12 +2009,13 @@ function statsModal(ch) {
 
   openModal('Цифры: ' + ch.name, `
     <div class="hint" style="margin-bottom:12px">
-      Подписчики — общее число со страницы канала. Просмотры — за месяц, из YouTube Studio → Аналитика → 28 дней.
+      Вписывайте <b>за этот месяц</b>: сколько подписчиков прибавилось и сколько было просмотров.
+      Итоговое число панель сложит сама.
     </div>
     ${quick}
     <div class="field"><label>Месяц *</label><input class="input" name="month" id="stats-month" type="month" required value="${startYm}"></div>
     <div class="row2">
-      <div class="field"><label>Подписчики (всего)</label><input class="input" name="subscribers" id="stats-subs" type="number" min="0" inputmode="numeric" placeholder="12500"></div>
+      <div class="field"><label>Новые подписчики за месяц</label><input class="input" name="subscribers" id="stats-subs" type="number" min="0" inputmode="numeric" placeholder="12500"></div>
       <div class="field"><label>Просмотры за месяц</label><input class="input" name="views" id="stats-views" type="number" min="0" inputmode="numeric" placeholder="340000"></div>
     </div>
     <div class="hint" id="stats-note" style="margin-top:-4px;margin-bottom:8px"></div>
