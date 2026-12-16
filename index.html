@@ -105,7 +105,8 @@ p.auth-desc{color:var(--muted);font-size:13.5px;margin-bottom:22px;line-height:1
 .nav-item svg{flex:none;opacity:.85}
 .nav-item.active svg{opacity:1}
 .side-foot{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}
-.who{padding:0 10px 10px;font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who{padding:0 10px 6px;font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ver{font-size:10.5px;color:#5c6678;padding:0 10px 10px;font-variant-numeric:tabular-nums;letter-spacing:.2px}
 .role-tag{
   display:inline-block;font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:5px;
   background:var(--amber-soft);color:var(--amber);margin-left:4px;vertical-align:1px;
@@ -196,6 +197,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 #toast.err{background:#4a1d20;border-color:#6d2b30}
 
 .set-block{margin-bottom:16px}
+#netbar .cached{display:block;font-size:11.5px;opacity:.75;margin-top:3px}
 #netbar{
   display:flex;align-items:center;justify-content:space-between;gap:14px;
   background:var(--red-soft);border:1px solid #52262a;color:#ff9a9a;
@@ -253,7 +255,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </div>
     <h1 class="auth-title">Подключение к базе</h1>
     <p class="auth-desc">Вставьте два значения из вашего проекта Supabase. Это делается один раз — они сохранятся в этом браузере.</p>
-    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v8 · автоповторы загрузки</div>
+    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v9</div>
     <div class="err" id="setup-err"></div>
     <div class="field">
       <label>Project URL</label>
@@ -277,6 +279,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </div>
     <h1 class="auth-title">Вход</h1>
     <p class="auth-desc">Введите логин и пароль, которые вы создали в Supabase.</p>
+    <div class="ver" id="ver-login" style="text-align:right;margin:-14px 0 14px"></div>
     <div class="err" id="login-err"></div>
     <form id="login-form">
       <div class="field">
@@ -324,6 +327,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </nav>
     <div class="side-foot">
       <div class="who" id="who"></div>
+      <div class="ver" id="ver"></div>
       <button class="nav-item" id="signout">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
         <span>Выйти</span>
@@ -583,6 +587,51 @@ function __bootFail(title, text, err) {
 })();
 </script>
 <script>
+
+/* ======================= КЭШ ДАННЫХ =======================
+   Последняя удачная загрузка живёт в браузере. Панель показывает её сразу,
+   ещё до ответа базы — так что пустого дашборда не бывает.
+*/
+let cacheAt = null;
+
+function saveCache() {
+  try {
+    localStorage.setItem(LS_DATA, JSON.stringify({
+      t: Date.now(),
+      channels: S.channels, deals: S.deals, costs: S.costs, stats: S.stats
+    }));
+  } catch (e) { /* переполнение — не критично */ }
+}
+
+function applyCache() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_DATA) || 'null');
+    if (!v || !Array.isArray(v.channels)) return false;
+    S.channels = v.channels;
+    S.deals = v.deals || [];
+    S.costs = v.costs || [];
+    S.stats = v.stats || [];
+    cacheAt = v.t || null;
+    return true;
+  } catch (e) { return false; }
+}
+
+function cacheLabel() {
+  if (!cacheAt) return '';
+  const d = new Date(cacheAt);
+  const p = n => String(n).padStart(2, '0');
+  return 'Показаны сохранённые данные от ' + p(d.getDate()) + '.' + p(d.getMonth() + 1) +
+         ', ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function showVersion() {
+  const t = 'версия ' + VERSION;
+  const a1 = document.getElementById('ver');
+  const a2 = document.getElementById('ver-login');
+  if (a1) a1.textContent = t;
+  if (a2) a2.textContent = t;
+}
+
 /* ======================= ИНИЦИАЛИЗАЦИЯ ======================= */
 const createClient = window.supabase && window.supabase.createClient;
 
@@ -616,6 +665,9 @@ const STATUSES = {
   negotiation:'Переговоры', signed:'Подписано', delivered:'Сдано',
   paid:'Оплачено', cancelled:'Отменено'
 };
+const VERSION = 'v9';
+const LS_DATA = 'ytpanel.data.v1';
+
 const PALETTE = ['#7c7bff','#f5b942','#3ddc97','#ff7b8a','#4fb8f5','#c084fc','#fb923c','#22d3ee'];
 const MONTHS = ['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'];
 
@@ -678,7 +730,7 @@ let session = null;
 const S = {
   channels: [], deals: [], costs: [], snaps: [], stats: [],
   role: 'viewer', email: '', view: 'dashboard', period: 'month',
-  charts: {}, dealFilter: '', costFilter: '', dashTab: 'money', loadErr: null
+  charts: {}, dealFilter: '', costFilter: '', dashTab: 'money', loadErr: null, progress: null
 };
 
 /* ======================= КОНФИГ ======================= */
@@ -708,6 +760,8 @@ const withTimeout = (promise, ms) => Promise.race([
 
 /* ======================= ЗАПУСК ======================= */
 (async function boot() {
+  showVersion();
+
   const q = new URLSearchParams(location.search);
   if (q.get('sb') && q.get('key')) {
     saveCfg({ url: q.get('sb'), key: q.get('key') });
@@ -717,23 +771,63 @@ const withTimeout = (promise, ms) => Promise.race([
   const cfg = getCfg();
   if (!cfg) return showScreen('setup');
 
+  /* Заранее открываем соединение — экономит время на рукопожатии */
+  try {
+    for (const rel of ['preconnect', 'dns-prefetch']) {
+      const l = document.createElement('link');
+      l.rel = rel; l.href = cfg.url; l.crossOrigin = '';
+      document.head.appendChild(l);
+    }
+  } catch (e) {}
+
   sb = createClient(cfg.url, cfg.key, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, lock: lockNoOp }
   });
 
   /* Даже если база отвечает медленно — через 9 секунд покажем форму входа,
      а не пустой экран. Сессия подхватится сама при следующей загрузке. */
-  let s = null;
-  try {
-    const r = await withTimeout(sb.auth.getSession(), 9000);
-    s = r && r.data ? r.data.session : null;
-  } catch (e) {
-    console.warn('getSession:', e.message);
+  showVersion();
+
+  /* Три попытки: соединение до Supabase иногда висит, а сессия при этом цела */
+  let s = null, checked = false;
+  for (let i = 1; i <= 2; i++) {
+    try {
+      const r = await withTimeout(sb.auth.getSession(), 5000);
+      s = (r && r.data) ? r.data.session : null;
+      checked = true;
+      break;
+    } catch (e) {
+      console.warn('getSession, попытка ' + i + ':', e.message);
+      if (i < 2) await sleep(300);
+    }
   }
-  if (!s) return showScreen('login');
+  /* Сессия не восстановилась (база молчит или токен не обновился).
+     Если раньше входили успешно — открываем панель на сохранённых данных. */
+  if (!checked || !s) {
+    let u = null, savedRole = null;
+    try { u = JSON.parse(localStorage.getItem(LS_USER) || 'null'); } catch (e) {}
+    savedRole = localStorage.getItem(LS_ROLE);
+    if (u && u.id && savedRole) {
+      S.role = savedRole;
+      S.email = u.email || '';
+      showScreen('app');
+      document.getElementById('who').innerHTML =
+        esc(S.email) + `<span class="role-tag">${S.role === 'owner' ? 'владелец' : 'зритель'}</span>`;
+      applyRole();
+      applyCache();
+      renderAll();
+      showVersion();
+      S.loadErr = 'нет связи с базой — показаны сохранённые данные';
+      renderNetBar();
+      await loadAll();
+      renderAll();
+      return;
+    }
+    return showScreen('login');
+  }
 
   try {
-    await withTimeout(enter(s), 15000);
+    await withTimeout(enter(s), 22000);
   } catch (e) {
     console.warn('enter:', e.message);
     showScreen('login');
@@ -741,21 +835,57 @@ const withTimeout = (promise, ms) => Promise.race([
 })();
 
 /* ======================= ВХОД ======================= */
-/* Проверка доступа: сначала через серверную функцию (обходит RLS),
-   затем — обычной выборкой, и только потом показываем ошибку */
+/* Проверка доступа: серверная функция с повторами, затем обычная выборка.
+   Если сеть недоступна, но роль известна с прошлого входа — пускаем с ней.
+*/
+const LS_ROLE = 'ytpanel.role.v1';
+const LS_USER = 'ytpanel.user.v1';
+
 async function resolveAccess(user) {
-  let rpcErr = null;
+  let lastErr = null;
+
+  for (let i = 1; i <= 2; i++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    try {
+      const b = sb.rpc('current_role');
+      const r = await Promise.race([
+        (b && b.abortSignal ? b.abortSignal(ctl.signal) : b),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4400))
+      ]);
+      clearTimeout(timer);
+      if (!r.error && r.data) {
+        localStorage.setItem(LS_ROLE, r.data);
+        return { role: r.data };
+      }
+      if (r.error) lastErr = r.error.message;
+    } catch (e) {
+      clearTimeout(timer);
+      lastErr = e.message;
+    }
+    if (i < 2) await sleep(300);
+  }
+
+  /* Запасной путь — обычная выборка */
   try {
-    const r = await sb.rpc('current_role');
-    if (!r.error && r.data) return { role: r.data };
-    if (r.error) rpcErr = r.error.message;
-  } catch (e) { rpcErr = e.message; }
+    const q = await Promise.race([
+      sb.from('members').select('role,email').eq('user_id', user.id).maybeSingle(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4500))
+    ]);
+    if (q.data) {
+      localStorage.setItem(LS_ROLE, q.data.role);
+      return { role: q.data.role, email: q.data.email };
+    }
+    if (q.error) lastErr = q.error.message;
+  } catch (e) { lastErr = e.message; }
 
-  const q = await sb.from('members').select('role,email').eq('user_id', user.id).maybeSingle();
-  if (q.data) return { role: q.data.role, email: q.data.email };
+  /* Сеть молчит, но роль известна с прошлого успешного входа */
+  const saved = localStorage.getItem(LS_ROLE);
+  if (saved && /timeout|abort|Failed to fetch|NetworkError|network/i.test(String(lastErr))) {
+    return { role: saved, offline: true };
+  }
 
-  const detail = [q.error && q.error.message, rpcErr].filter(Boolean).join(' · ');
-  return { error: detail || ('в таблице members нет записи для ' + (user.email || 'этого аккаунта')) };
+  return { error: lastErr || ('в таблице members нет записи для ' + (user.email || 'аккаунта')) };
 }
 
 async function enter(s) {
@@ -768,11 +898,15 @@ async function enter(s) {
   }
   S.role = acc.role;
   S.email = s.user.email || acc.email || '';
+  try { localStorage.setItem(LS_USER, JSON.stringify({ id: s.user.id, email: S.email })); } catch (e) {}
+  if (acc.offline) S.loadErr = 'база недоступна — вход по сохранённой роли';
   showScreen('app');
   document.getElementById('who').innerHTML =
     esc(S.email) + `<span class="role-tag">${S.role === 'owner' ? 'владелец' : 'зритель'}</span>`;
   applyRole();
+  applyCache();
   renderAll();
+  showVersion();
   await loadAll();
   renderAll();
 }
@@ -807,26 +941,122 @@ async function loadAllRaw() {
   if (stt.error) console.warn('channel_stats:', stt.error.message);
 }
 
-/* Всегда завершается: либо данные, либо баннер с повтором */
-async function loadAll() {
-  try {
-    await withTimeout(loadAllRaw(), 15000);
-    S.loadErr = null;
-  } catch (e) {
-    S.loadErr = (e && e.message && e.message.startsWith('timeout'))
-      ? 'база не ответила за 15 секунд'
-      : ((e && e.message) || 'неизвестная ошибка');
-  }
+/* ======================= ЗАГРУЗКА С АВТОПОВТОРАМИ =======================
+   Сеть до Supabase из России иногда отвечает через раз: один IP работает,
+   другой висит. Поэтому каждый запрос пробуем несколько раз — при отмене
+   соединение закрывается и следующая попытка идёт заново, возможно на другой адрес.
+*/
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* Ошибки, которые повтором не лечатся */
+const FATAL = /permission denied|does not exist|Invalid API key|JWT expired|relation .* does not exist|schema cache/i;
+
+function setProgress(label, i, total) {
+  S.progress = label + ' · попытка ' + i + ' из ' + total;
   renderNetBar();
+}
+
+async function fetchTable(label, build, attempts = 3, ms = 6000) {
+  let lastErr = null;
+
+  for (let i = 1; i <= attempts; i++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), ms);
+
+    try {
+      const r = await Promise.race([
+        build(ctl.signal),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms + 400))
+      ]);
+      clearTimeout(timer);
+
+      if (!r.error) return r.data || [];
+
+      const msg = r.error.message || 'ошибка запроса';
+      if (FATAL.test(msg)) throw new Error(msg);
+      lastErr = new Error(/abort/i.test(msg) ? 'таймаут' : msg);
+    } catch (e) {
+      clearTimeout(timer);
+      const msg = e && e.message ? e.message : 'ошибка';
+      if (FATAL.test(msg)) throw new Error(msg);
+      lastErr = new Error(/abort|AbortError/i.test(msg) ? 'таймаут' : msg);
+    }
+
+    if (i < attempts) {
+      setProgress(label, i + 1, attempts);
+      await sleep(300 * i);
+    }
+  }
+  throw lastErr || new Error('не удалось загрузить');
+}
+
+/* Грузим каналы отдельно и первыми — если они пришли, карточки уже можно рисовать */
+async function loadAll() {
+  S.loadErr = null;
+  renderNetBar();
+
+  try {
+    S.channels = await fetchTable('каналы',
+      s => sb.from('channels').select('*').order('created_at', { ascending: true }).abortSignal(s),
+      4, 6000);
+  } catch (e) {
+    S.progress = null;
+    S.loadErr = 'каналы не загрузились: ' + e.message;
+    renderNetBar();
+    return;
+  }
+
+  renderAll();
+
+  const jobs = [
+    ['deals', 'сделки', s => sb.from('deals').select('*').order('created_at', { ascending: false }).abortSignal(s)],
+    ['costs', 'расходы', s => sb.from('costs').select('*').order('spent_on', { ascending: false }).abortSignal(s)],
+    ['snaps', 'замеры', s => sb.from('stat_snapshots').select('*').order('snapshot_date', { ascending: true }).abortSignal(s)],
+    ['stats', 'статистика', s => sb.from('channel_stats').select('*').abortSignal(s)]
+  ];
+
+  const res = await Promise.allSettled(jobs.map(([k, label, build]) => fetchTable(label, build, 3, 6000)));
+
+  const failed = [];
+  res.forEach((r, idx) => {
+    const key = jobs[idx][0], label = jobs[idx][1];
+    if (r.status === 'fulfilled') {
+      S[key] = r.value;
+    } else {
+      if (!['stats', 'snaps'].includes(key)) failed.push(label);
+      if (key === 'stats') S.stats = [];
+    }
+  });
+
+  S.progress = null;
+  S.loadErr = failed.length ? 'не загрузились: ' + failed.join(', ') : null;
+  if (!failed.length) { saveCache(); cacheAt = Date.now(); }
+  renderNetBar();
+  renderAll();
 }
 
 function renderNetBar() {
   const bar = document.getElementById('netbar');
   if (!bar) return;
-  if (!S.loadErr) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
-  bar.classList.remove('hidden');
-  bar.innerHTML = '<span>Данные не загрузились: ' + esc(S.loadErr) + '</span>' +
-    '<button class="btn btn-sm" id="netbar-retry">Повторить</button>';
+
+  if (S.loadErr) {
+    bar.classList.remove('hidden', 'busy');
+    const sub = cacheAt ? '<span class="cached">' + esc(cacheLabel()) + '</span>' : '';
+    bar.innerHTML = '<span>' + esc(S.loadErr) + sub + '</span>' +
+      '<button class="btn btn-sm" id="netbar-retry">Повторить</button>';
+    return;
+  }
+
+  if (S.progress) {
+    bar.classList.remove('hidden');
+    bar.classList.add('busy');
+    bar.innerHTML = '<span>' + esc(S.progress) + '</span>';
+    return;
+  }
+
+  bar.classList.add('hidden');
+  bar.classList.remove('busy');
+  bar.innerHTML = '';
 }
 
 async function retryLoad() {
