@@ -177,6 +177,13 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .seg button:hover{color:var(--text)}
 .seg button.active{background:var(--card3);color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 
+.chips{display:flex;gap:7px;flex-wrap:wrap;padding:0 18px 14px}
+.chip-t{display:inline-flex;align-items:center;gap:7px;height:29px;padding:0 11px;border-radius:8px;border:1px solid var(--border2);background:#161c26;color:var(--muted);font-size:12.5px;font-weight:500;transition:.13s}
+.chip-t:hover{background:var(--card3);color:var(--text)}
+.chip-t.on{background:#1e2431;color:var(--text);border-color:#3a4558}
+.chip-t:not(.on){opacity:.55}
+.chip-t .dot{width:8px;height:8px}
+.seg-toggles button{font-size:12px;padding:0 10px}
 .swatches{display:flex;gap:8px;flex-wrap:wrap}
 .swatch{width:30px;height:30px;border-radius:9px;border:2px solid transparent;transition:.13s;position:relative}
 .swatch:hover{transform:scale(1.08)}
@@ -255,7 +262,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </div>
     <h1 class="auth-title">Подключение к базе</h1>
     <p class="auth-desc">Вставьте два значения из вашего проекта Supabase. Это делается один раз — они сохранятся в этом браузере.</p>
-    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v9</div>
+    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v10</div>
     <div class="err" id="setup-err"></div>
     <div class="field">
       <label>Project URL</label>
@@ -363,6 +370,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
               <button data-t="views">Просмотры</button>
             </div>
           </div>
+          <div class="seg seg-toggles hidden" id="stat-toggles" style="margin:0 18px 10px">
+            <button data-l="month" class="active">За месяц</button>
+            <button data-l="total" class="active">Всего</button>
+          </div>
           <div class="chart-box"><canvas id="chart-main"></canvas></div>
         </div>
         <div class="card">
@@ -371,8 +382,11 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
         </div>
       </div>
       <div class="card">
-        <div class="card-head"><div class="card-title">По каналам</div></div>
-        <div class="table-wrap" id="dash-channels" style="margin-top:12px"></div>
+        <div class="card-head"><div class="card-title">По каналам</div>
+          <button class="btn btn-sm btn-ghost" id="dash-ch-all" style="color:var(--muted)">Все каналы</button>
+        </div>
+        <div class="chips" id="dash-chips"></div>
+        <div class="table-wrap" id="dash-channels"></div>
       </div>
     </section>
 
@@ -409,9 +423,14 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
       <div class="card">
         <div class="card-head" style="padding-bottom:14px">
           <div class="card-title">Все сделки</div>
-          <select class="input" id="deal-filter" style="width:auto;height:32px;font-size:13px">
-            <option value="">Все статусы</option>
-          </select>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <select class="input" id="deal-channel" style="width:auto;height:32px;font-size:13px">
+              <option value="">Все каналы</option>
+            </select>
+            <select class="input" id="deal-filter" style="width:auto;height:32px;font-size:13px">
+              <option value="">Все статусы</option>
+            </select>
+          </div>
         </div>
         <div class="table-wrap" id="deals-table"></div>
       </div>
@@ -665,7 +684,7 @@ const STATUSES = {
   negotiation:'Переговоры', signed:'Подписано', delivered:'Сдано',
   paid:'Оплачено', cancelled:'Отменено'
 };
-const VERSION = 'v9';
+const VERSION = 'v10';
 const LS_DATA = 'ytpanel.data.v1';
 
 const PALETTE = ['#7c7bff','#f5b942','#3ddc97','#ff7b8a','#4fb8f5','#c084fc','#fb923c','#22d3ee'];
@@ -730,7 +749,8 @@ let session = null;
 const S = {
   channels: [], deals: [], costs: [], snaps: [], stats: [],
   role: 'viewer', email: '', view: 'dashboard', period: 'month',
-  charts: {}, dealFilter: '', costFilter: '', dashTab: 'money', loadErr: null, progress: null
+  charts: {}, dealFilter: '', dealChannel: '', costFilter: '', dashTab: 'money', loadErr: null, progress: null,
+  statLines: { month: true, total: true }, dashChannels: null
 };
 
 /* ======================= КОНФИГ ======================= */
@@ -1125,25 +1145,80 @@ function nextColor() {
   return PALETTE.find(p => !used.has(p)) || PALETTE[S.channels.length % PALETTE.length];
 }
 
+
+/* Доля прозрачности для hex-цвета */
+function alpha(hex, k) {
+  const h = String(hex).replace('#', '');
+  const full = h.length === 3 ? h.split('').map(x => x + x).join('') : h;
+  const n = parseInt(full, 16);
+  return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + k + ')';
+}
+
+const LS_DASHCH = 'ytpanel.dashchannels.v1';
+
+/* Какие каналы включены в статистику дашборда */
+function dashSelected() {
+  const all = S.channels.filter(c => !c.archived);
+  if (!Array.isArray(S.dashChannels)) {
+    try {
+      const v = JSON.parse(localStorage.getItem(LS_DASHCH) || 'null');
+      if (Array.isArray(v)) S.dashChannels = v.filter(id => all.some(c => c.id === id));
+    } catch (e) {}
+    if (!Array.isArray(S.dashChannels)) S.dashChannels = all.map(c => c.id);
+  }
+  return S.dashChannels;
+}
+
+function isDashOn(id) { return dashSelected().includes(id); }
+
+/* Сделка/расход попадает в статистику: либо без канала, либо канал включён */
+function inDash(id) { return !id || isDashOn(id); }
+
+function toggleDashChannel(id) {
+  const sel = dashSelected();
+  S.dashChannels = sel.includes(id) ? sel.filter(x => x !== id) : sel.concat(id);
+  try { localStorage.setItem(LS_DASHCH, JSON.stringify(S.dashChannels)); } catch (e) {}
+  renderDashboard();
+}
+
+function statFor(channelId, ym) {
+  return S.stats.find(x => x.channel_id === channelId && String(x.month).slice(0, 7) === ym) || null;
+}
+
+/* Месяцы, за которые уже вписаны цифры */
+function statMonths(channelId) {
+  return [...new Set(S.stats.filter(x => x.channel_id === channelId).map(x => String(x.month).slice(0, 7)))].sort();
+}
+
 /* ======================= ДАШБОРД ======================= */
 function renderDashboard() {
   const { from, to, label } = periodRange(S.period);
   document.getElementById('dash-sub').textContent = label;
 
-  const paid = S.deals.filter(d => d.status === 'paid' && inRange(dealDate(d), from, to));
-  const inPeriod = S.deals.filter(d => inRange(dealDate(d), from, to));
+  const sel = dashSelected();
+
+  /* Сделки без канала («общие») учитываем всегда, остальные — только включённые */
+  const usable = S.deals.filter(d => inDash(d.channel_id));
+  const usableCosts = S.costs.filter(c => inDash(c.channel_id));
+
+  const paid = usable.filter(d => d.status === 'paid' && inRange(dealDate(d), from, to));
+  const inPeriod = usable.filter(d => inRange(dealDate(d), from, to));
   const revenue = sum(paid, 'amount');
-  const costsArr = S.costs.filter(c => inRange(c.spent_on, from, to));
+
+  const costsArr = usableCosts.filter(c => inRange(c.spent_on, from, to));
   const costs = sum(costsArr, 'amount');
   const profit = revenue - costs;
   const margin = revenue > 0 ? (profit / revenue * 100) : 0;
-  const pipeline = sum(S.deals.filter(d => ['negotiation', 'signed', 'delivered'].includes(d.status)), 'amount');
+  const pipeline = sum(usable.filter(d => ['negotiation', 'signed', 'delivered'].includes(d.status)), 'amount');
+
+  const filtered = sel.length !== S.channels.filter(c => !c.archived).length;
+  const note = filtered ? ' · выбрано ' + sel.length + ' из ' + S.channels.filter(c => !c.archived).length : '';
 
   document.getElementById('kpis').innerHTML = `
     <div class="kpi">
       <div class="kpi-label"><span class="dot" style="background:var(--green)"></span>Доход</div>
       <div class="kpi-value">${fmtMoney(revenue)}</div>
-      <div class="kpi-sub">${paid.length} оплаченных · ${inPeriod.length} сделок всего</div>
+      <div class="kpi-sub">${paid.length} оплаченных · ${inPeriod.length} сделок${note}</div>
     </div>
     <div class="kpi">
       <div class="kpi-label"><span class="dot" style="background:var(--red)"></span>Расход</div>
@@ -1161,16 +1236,40 @@ function renderDashboard() {
       <div class="kpi-sub">Ещё не оплачено</div>
     </div>`;
 
+  renderDashChips();
   drawMainChart();
   drawCategoryChart(costsArr);
   renderDashChannels(from, to);
 }
 
+/* Чипы «какой канал учитывать» под блоком «По каналам» */
+function renderDashChips() {
+  const host = document.getElementById('dash-chips');
+  if (!host) return;
+  const list = S.channels.filter(c => !c.archived);
+
+  if (!list.length) { host.innerHTML = ''; return; }
+
+  host.innerHTML = list.map(c => {
+    const on = isDashOn(c.id);
+    return `<button class="chip-t ${on ? 'on' : ''}" data-ch-toggle="${c.id}" title="${on ? 'Скрыть из статистики' : 'Показать в статистике'}">
+      <span class="dot" style="background:${colorOf(c)}"></span>${esc(c.name)}
+    </button>`;
+  }).join('');
+}
+
 function syncDashSeg() {
-  document.querySelectorAll('#dash-seg button').forEach(b => b.classList.toggle('active', b.dataset.t === S.dashTab));
+  document.querySelectorAll('#dash-seg [data-t]').forEach(b => b.classList.toggle('active', b.dataset.t === S.dashTab));
+
   const titles = { money: 'Доход и расход по месяцам', subs: 'Подписчики по месяцам', views: 'Просмотры по месяцам' };
   document.getElementById('chart-main-title').textContent = titles[S.dashTab] || '';
-  document.querySelectorAll('#dash-seg [data-t]').forEach(b => b.classList.toggle('active', b.dataset.t === S.dashTab));
+
+  /* Тумблеры «за месяц / всего» нужны только для статистики каналов */
+  const tg = document.getElementById('stat-toggles');
+  if (tg) {
+    tg.classList.toggle('hidden', S.dashTab === 'money');
+    tg.querySelectorAll('[data-l]').forEach(b => b.classList.toggle('active', !!S.statLines[b.dataset.l]));
+  }
 }
 
 function last12() {
@@ -1211,7 +1310,7 @@ function drawMainChart() {
 /* ---------- Деньги: столбцы, доход разбит по цветам каналов ---------- */
 function drawMoney(el) {
   const months = last12();
-  const active = S.channels.filter(c => !c.archived);
+  const active = dashSelected().map(id => S.channels.find(c => c.id === id)).filter(Boolean);
 
   const ds = active.map(c => ({
     label: c.name,
@@ -1249,7 +1348,7 @@ function drawMoney(el) {
 
 /* ---------- Подписчики / Просмотры: линии по месяцам ---------- */
 function drawStatLines(el, field) {
-  const active = S.channels.filter(c => !c.archived);
+  const active = dashSelected().map(id => S.channels.find(c => c.id === id)).filter(Boolean);
   const shown = active.filter(c => S.stats.some(s => s.channel_id === c.id));
 
   if (!shown.length) {
@@ -1257,39 +1356,100 @@ function drawStatLines(el, field) {
     return;
   }
 
-  const keys = [...new Set(S.stats.map(s => String(s.month).slice(0, 7)))].sort().slice(-12);
+  const keys = [...new Set(S.stats
+    .filter(s => shown.some(c => c.id === s.channel_id))
+    .map(s => String(s.month).slice(0, 7)))].sort().slice(-12);
 
-  const ds = shown.map(c => ({
-    label: c.name,
-    data: keys.map(k => {
-      const r = S.stats.find(x => x.channel_id === c.id && String(x.month).slice(0, 7) === k);
-      return r && r[field] != null ? Number(r[field]) : null;
-    }),
-    borderColor: colorOf(c),
-    backgroundColor: colorOf(c),
-    borderWidth: 2.4,
-    tension: .32,
-    spanGaps: true,
-    pointRadius: 3.5,
-    pointHoverRadius: 6,
-    pointBackgroundColor: colorOf(c),
-    fill: false
-  }));
+  /* Считаем две серии на канал:
+     «за месяц» — сколько добавилось именно в этот месяц
+     «всего»    — накопленная величина на конец месяца */
+  function series(c) {
+    const monthly = [], total = [];
+    let prev = null, running = 0;
+
+    for (const k of keys) {
+      const r = statFor(c.id, k);
+      const v = (r && r[field] != null) ? Number(r[field]) : null;
+
+      if (v == null) { monthly.push(null); total.push(null); continue; }
+
+      if (field === 'subscribers') {
+        monthly.push(prev == null ? v : v - prev);
+        total.push(v);
+        prev = v;
+      } else {
+        running += v;
+        monthly.push(v);
+        total.push(running);
+      }
+    }
+    return { monthly, total };
+  }
+
+  const ds = [];
+  const wantMonth = S.statLines.month;
+  const wantTotal = S.statLines.total;
+
+  shown.forEach(c => {
+    const s = series(c);
+    const col = colorOf(c);
+
+    if (wantTotal) ds.push({
+      label: c.name + ' — всего',
+      data: s.total,
+      borderColor: alpha(col, .5),
+      backgroundColor: alpha(col, .5),
+      borderWidth: 1.8,
+      borderDash: [5, 4],
+      tension: .32,
+      spanGaps: true,
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      pointBackgroundColor: alpha(col, .5),
+      fill: false,
+      order: 2
+    });
+
+    if (wantMonth) ds.push({
+      label: shown.length > 1 ? c.name + ' — за месяц' : c.name,
+      data: s.monthly,
+      borderColor: col,
+      backgroundColor: col,
+      borderWidth: 2.4,
+      tension: .32,
+      spanGaps: true,
+      pointRadius: 3.5,
+      pointHoverRadius: 6,
+      pointBackgroundColor: col,
+      fill: false,
+      order: 1
+    });
+  });
 
   chartUnplaceholder(el);
+
+  if (!ds.length) {
+    chartPlaceholder(el, 'Обе линии скрыты — включите «За месяц» или «Всего»');
+    return;
+  }
+
   S.charts.main = new Chart(el, {
     type: 'line',
-    data: { labels: keys.map(k => MONTHS[+k.slice(5,7)-1] + ' ' + k.slice(0,4)), datasets: ds },
+    data: { labels: keys.map(k => MONTHS[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4)), datasets: ds },
     options: {
       responsive: true, maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: { position: 'top', align: 'end', labels: { boxWidth: 8, boxHeight: 8, usePointStyle: true, pointStyle: 'circle', font: { size: 11.5 }, padding: 12 } },
-        tooltip: { callbacks: { label: c => c.dataset.label + ': ' + (c.raw == null ? '—' : _num.format(c.raw)) } }
+        tooltip: {
+          callbacks: {
+            label: c => c.dataset.label + ': ' + (c.raw == null ? '—' : (c.raw > 0 && c.dataset.label.includes('за месяц') ? '+' : '') + _num.format(c.raw))
+          }
+        }
       },
       scales: {
         x: { grid: { display: false }, border: { display: false }, ticks: { font: { size: 11 } } },
-        y: { grid: { color: '#1c232e' }, border: { display: false }, beginAtZero: false, ticks: { font: { size: 11 }, callback: v => fmtShort(v) } }
+        y: { grid: { color: '#1c232e' }, border: { display: false }, beginAtZero: true, ticks: { font: { size: 11 }, callback: v => fmtShort(v) } }
       }
     }
   });
@@ -1342,7 +1502,7 @@ function renderDashChannels(from, to) {
     const st = channelStat(c.id);
     const rev = sum(S.deals.filter(d => d.channel_id === c.id && d.status === 'paid' && inRange(dealDate(d), from, to)), 'amount');
     const cst = sum(S.costs.filter(x => x.channel_id === c.id && inRange(x.spent_on, from, to)), 'amount');
-    return { c, st, rev, cst, profit: rev - cst };
+    return { c, st, rev, cst, profit: rev - cst, on: isDashOn(c.id) };
   });
 
   host.innerHTML = `<table>
@@ -1350,7 +1510,7 @@ function renderDashChannels(from, to) {
       <th>Канал</th><th class="num">Подписчики</th><th class="num">Просмотры</th>
       <th class="num">Доход</th><th class="num">Расход</th><th class="num">Прибыль</th>
     </tr></thead>
-    <tbody>${rows.map(r => `<tr>
+    <tbody>${rows.map(r => `<tr style="${r.on ? '' : 'opacity:.4'}">
       <td><div class="ch-cell">
         ${r.c.avatar_url
           ? `<img class="avatar-sm" src="${esc(r.c.avatar_url)}" alt="" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
@@ -1383,7 +1543,6 @@ function renderChannels() {
     const st = channelStat(c.id);
     const rev = sum(S.deals.filter(d => d.channel_id === c.id && d.status === 'paid'), 'amount');
     const cst = sum(S.costs.filter(x => x.channel_id === c.id), 'amount');
-    const dealsCount = S.deals.filter(d => d.channel_id === c.id).length;
 
     return `<div class="ch-card">
       <div class="ch-top">
@@ -1394,11 +1553,6 @@ function renderChannels() {
           <div class="ch-name">${esc(c.name)}</div>
           <div class="ch-handle">${esc(c.handle || 'ссылка не указана')}</div>
         </div>
-      </div>
-      <div class="ch-stats">
-        <div><div class="ch-stat-l">Подписчики</div><div class="ch-stat-v">${fmtStat(st.subs)}</div></div>
-        <div><div class="ch-stat-l">Просмотры</div><div class="ch-stat-v">${fmtStat(st.views)}</div></div>
-        <div><div class="ch-stat-l">Сделок</div><div class="ch-stat-v">${dealsCount}</div></div>
       </div>
       <div class="ch-money">
         <span style="color:var(--muted)">Доход <b class="pos">${fmtMoney(rev)}</b></span>
@@ -1456,24 +1610,50 @@ const channelOptions = (sel) => `<option value="">— без канала —</o
 
 /* ======================= СДЕЛКИ ======================= */
 function renderDeals() {
-  const paid = S.deals.filter(d => d.status === 'paid');
-  const open = S.deals.filter(d => ['negotiation', 'signed', 'delivered'].includes(d.status));
+  const chMap = byId(S.channels);
+
+  /* Фильтр по каналу влияет и на таблицу, и на цифры сверху */
+  const pool = S.deals.filter(d => {
+    if (!S.dealChannel) return true;
+    if (S.dealChannel === 'none') return !d.channel_id;
+    return d.channel_id === S.dealChannel;
+  });
+
+  const paid = pool.filter(d => d.status === 'paid');
+  const open = pool.filter(d => ['negotiation', 'signed', 'delivered'].includes(d.status));
   const avg = paid.length ? sum(paid, 'amount') / paid.length : 0;
+  const chName = S.dealChannel && chMap[S.dealChannel] ? chMap[S.dealChannel].name : '';
 
   document.getElementById('deal-kpis').innerHTML = `
-    <div class="kpi"><div class="kpi-label">Оплачено</div><div class="kpi-value pos">${fmtMoney(sum(paid, 'amount'))}</div><div class="kpi-sub">${paid.length} сделок</div></div>
+    <div class="kpi"><div class="kpi-label">Оплачено</div><div class="kpi-value pos">${fmtMoney(sum(paid, 'amount'))}</div><div class="kpi-sub">${paid.length} сделок${chName ? ' · ' + esc(chName) : ''}</div></div>
     <div class="kpi"><div class="kpi-label">В работе</div><div class="kpi-value">${fmtMoney(sum(open, 'amount'))}</div><div class="kpi-sub">${open.length} сделок</div></div>
     <div class="kpi"><div class="kpi-label">Средний чек</div><div class="kpi-value">${fmtMoney(avg)}</div><div class="kpi-sub">по оплаченным</div></div>`;
 
+  /* Список статусов — один раз */
   const filter = document.getElementById('deal-filter');
   if (filter.options.length === 1) {
     Object.entries(STATUSES).forEach(([k, v]) => filter.insertAdjacentHTML('beforeend', `<option value="${k}">${v}</option>`));
   }
+  filter.value = S.dealFilter;
 
-  const rows = S.deals.filter(d => !S.dealFilter || d.status === S.dealFilter);
+  /* Список каналов — пересобираем, если изменился набор */
+  const chSel = document.getElementById('deal-channel');
+  if (chSel) {
+    const want = ['', ...S.channels.filter(c => !c.archived).map(c => c.id)].join('|');
+    if (chSel.dataset.list !== want) {
+      chSel.dataset.list = want;
+      chSel.innerHTML = '<option value="">Все каналы</option>' +
+        S.channels.filter(c => !c.archived)
+          .map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('') +
+        '<option value="none">Без канала</option>';
+    }
+    chSel.value = S.dealChannel || '';
+  }
+
+  const rows = pool.filter(d => !S.dealFilter || d.status === S.dealFilter);
+
   const host = document.getElementById('deals-table');
   if (!rows.length) { host.innerHTML = `<div class="empty">Сделок пока нет</div>`; return; }
-  const chMap = byId(S.channels);
 
   host.innerHTML = `<table>
     <thead><tr><th>Бренд</th><th>Канал</th><th>Статус</th><th class="num">Сумма</th><th>Оплата</th><th>Публикация</th><th></th></tr></thead>
@@ -1491,42 +1671,6 @@ function renderDeals() {
     </tr>`).join('')}</tbody></table>`;
 
   applyRole();
-}
-
-function dealModal(deal) {
-  const d = deal || { status: 'negotiation', amount: '', channel_id: '', brand: '', title: '', signed_on: today(), publish_on: '', paid_on: '', notes: '' };
-  openModal(deal ? 'Сделка' : 'Новая сделка', `
-    <div class="field"><label>Бренд / рекламодатель *</label><input class="input" name="brand" required value="${esc(d.brand)}" placeholder="Например, Skillbox"></div>
-    <div class="field"><label>Кампания / описание</label><input class="input" name="title" value="${esc(d.title || '')}" placeholder="Интеграция в выпуске #12"></div>
-    <div class="row2">
-      <div class="field"><label>Канал</label><select class="input" name="channel_id">${channelOptions(d.channel_id)}</select></div>
-      <div class="field"><label>Статус</label><select class="input" name="status">${Object.entries(STATUSES).map(([k, v]) => `<option value="${k}" ${d.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
-    </div>
-    <div class="field"><label>Сумма, ₽ *</label><input class="input" name="amount" type="number" step="0.01" min="0" required value="${d.amount === '' ? '' : d.amount}" placeholder="150000"></div>
-    <div class="row3">
-      <div class="field"><label>Подписано</label><input class="input" name="signed_on" type="date" value="${d.signed_on || ''}"></div>
-      <div class="field"><label>Публикация</label><input class="input" name="publish_on" type="date" value="${d.publish_on || ''}"></div>
-      <div class="field"><label>Оплачено</label><input class="input" name="paid_on" type="date" value="${d.paid_on || ''}"></div>
-    </div>
-    <div class="field"><label>Заметки</label><textarea class="input" name="notes" placeholder="Условия, контакты, дедлайны">${esc(d.notes || '')}</textarea></div>
-  `, async fd => {
-    const payload = {
-      brand: fd.get('brand').trim(),
-      title: fd.get('title').trim() || null,
-      channel_id: fd.get('channel_id') || null,
-      status: fd.get('status'),
-      amount: Number(fd.get('amount')) || 0,
-      signed_on: fd.get('signed_on') || null,
-      publish_on: fd.get('publish_on') || null,
-      paid_on: fd.get('paid_on') || null,
-      notes: fd.get('notes').trim() || null
-    };
-    if (payload.status === 'paid' && !payload.paid_on) payload.paid_on = today();
-    const q = deal ? sb.from('deals').update(payload).eq('id', deal.id) : sb.from('deals').insert(payload);
-    const { error } = await q;
-    if (error) throw new Error(error.message);
-    await loadAll(); renderAll(); toast('Сделка сохранена');
-  });
 }
 
 /* ======================= РАСХОДЫ ======================= */
@@ -1754,24 +1898,74 @@ async function saveStats(fd, channelId) {
 }
 
 function statsModal(ch) {
-  const st = latestStat(ch.id);
+  const months = statMonths(ch.id);
+  const last = months.length ? months[months.length - 1] : monthKey().slice(0, 7);
+  const startYm = last;
+
+  const quick = months.length
+    ? `<div class="chips" style="padding:0 0 4px;margin-bottom:10px">
+         ${months.map(m => `<button type="button" class="chip-t ${m === startYm ? 'on' : ''}" data-m="${m}">${monthLabel(m)}</button>`).join('')}
+       </div>`
+    : `<div class="hint" style="margin-bottom:10px">За этот канал цифр пока нет — начните с любого месяца.</div>`;
+
   openModal('Цифры: ' + ch.name, `
-    <div class="hint" style="margin-bottom:14px">
-      Подписчики — со страницы канала. Просмотры — за месяц, их видно в YouTube Studio → Аналитика → за 28 дней.
-      Достаточно вписывать раз в месяц.
+    <div class="hint" style="margin-bottom:12px">
+      Подписчики — общее число со страницы канала. Просмотры — за месяц, из YouTube Studio → Аналитика → 28 дней.
     </div>
-    <div class="field"><label>Месяц *</label><input class="input" name="month" type="month" required value="${(st ? st.month : monthKey()).slice(0, 7)}"></div>
+    ${quick}
+    <div class="field"><label>Месяц *</label><input class="input" name="month" id="stats-month" type="month" required value="${startYm}"></div>
     <div class="row2">
-      <div class="field"><label>Подписчики</label><input class="input" name="subscribers" type="number" min="0" inputmode="numeric" value="${st && st.subscribers != null ? st.subscribers : ''}" placeholder="12500"></div>
-      <div class="field"><label>Просмотры за месяц</label><input class="input" name="views" type="number" min="0" inputmode="numeric" value="${st && st.views != null ? st.views : ''}" placeholder="340000"></div>
+      <div class="field"><label>Подписчики (всего)</label><input class="input" name="subscribers" id="stats-subs" type="number" min="0" inputmode="numeric" placeholder="12500"></div>
+      <div class="field"><label>Просмотры за месяц</label><input class="input" name="views" id="stats-views" type="number" min="0" inputmode="numeric" placeholder="340000"></div>
     </div>
+    <div class="hint" id="stats-note" style="margin-top:-4px;margin-bottom:8px"></div>
   `, async fd => {
     await saveStats(fd, ch.id);
     await loadAll(); renderAll();
     toast('Цифры сохранены');
   }, 'Сохранить');
+
+  const mIn = document.getElementById('stats-month');
+  const sIn = document.getElementById('stats-subs');
+  const vIn = document.getElementById('stats-views');
+  const note = document.getElementById('stats-note');
+
+  function fill(ym) {
+    const r = statFor(ch.id, ym);
+    sIn.value = (r && r.subscribers != null) ? r.subscribers : '';
+    vIn.value = (r && r.views != null) ? r.views : '';
+    note.textContent = r
+      ? 'За ' + monthLabel(ym) + ' цифры уже есть — можно поправить.'
+      : 'За ' + monthLabel(ym) + ' цифр ещё нет.';
+    document.querySelectorAll('#modal .chip-t').forEach(b => b.classList.toggle('on', b.dataset.m === ym));
+  }
+
+  mIn.oninput = () => { if (mIn.value) fill(mIn.value.slice(0, 7)); };
+
+  document.querySelectorAll('#modal .chip-t').forEach(b => {
+    b.onclick = () => { mIn.value = b.dataset.m; fill(b.dataset.m); };
+  });
+
+  fill(startYm);
 }
 
+/* Сохранение месячных цифр из формы */
+async function saveStats(fd, channelId) {
+  const m = fd.get('month');
+  const subs = fd.get('subscribers');
+  const views = fd.get('views');
+  if (!m) return;
+  if ((subs === '' || subs === null) && (views === '' || views === null)) return;
+
+  const row = {
+    channel_id: channelId,
+    month: m + '-01',
+    subscribers: (subs === '' || subs === null) ? null : Number(subs),
+    views: (views === '' || views === null) ? null : Number(views)
+  };
+  const { error } = await sb.from('channel_stats').upsert(row, { onConflict: 'channel_id,month' });
+  if (error) throw new Error('Статистика: ' + error.message);
+}
 
 /* ======================= НАСТРОЙКИ ======================= */
 function renderSettings() {
@@ -1814,6 +2008,13 @@ document.addEventListener('click', async (e) => {
 
   if (d.view) return switchView(d.view);
   if (d.t) { S.dashTab = d.t; return renderDashboard(); }
+  if (d.chToggle) return toggleDashChannel(d.chToggle);
+  if (d.line) { S.statLines[d.line] = !S.statLines[d.line]; return renderDashboard(); }
+  if (el.id === 'dash-ch-all') {
+    S.dashChannels = S.channels.filter(c => !c.archived).map(c => c.id);
+    try { localStorage.setItem(LS_DASHCH, JSON.stringify(S.dashChannels)); } catch (err) {}
+    return renderDashboard();
+  }
   if (d.p) {
     S.period = d.p;
     document.querySelectorAll('#period-seg button').forEach(b => b.classList.toggle('active', b.dataset.p === S.period));
@@ -1911,6 +2112,7 @@ document.addEventListener('click', async (e) => {
 
 document.addEventListener('change', (e) => {
   if (e.target.id === 'deal-filter') { S.dealFilter = e.target.value; renderDeals(); }
+  if (e.target.id === 'deal-channel') { S.dealChannel = e.target.value; renderDeals(); }
   if (e.target.id === 'cost-filter') { S.costFilter = e.target.value; renderCosts(); }
 });
 
