@@ -48,13 +48,6 @@ body{
   background:radial-gradient(circle,rgba(79,111,255,.24) 0%,rgba(79,111,255,.11) 32%,rgba(79,111,255,0) 68%);
   animation:neb-e 19s ease-in-out infinite}
 
-/* Световая полоса — медленно оборачивается вокруг центра */
-.nb-aurora{position:absolute;left:50%;top:50%;width:180vw;height:34vh;margin:-17vh 0 0 -90vw;
-  background:linear-gradient(90deg,
-    rgba(124,123,255,0) 0%,rgba(124,123,255,.17) 28%,
-    rgba(34,211,238,.14) 54%,rgba(192,132,252,.11) 76%,rgba(192,132,252,0) 100%);
-  opacity:.55;will-change:transform;animation:neb-spin 96s linear infinite}
-
 /* Звёзды: два слоя на разной глубине — ближний движется быстрее */
 .nb-stars{position:absolute;inset:-12%;background-repeat:repeat;will-change:transform}
 .nb-stars.far{background-size:600px 600px;opacity:.30;
@@ -87,14 +80,13 @@ body{
 @keyframes neb-c{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(-12vw,-11vh,0) scale(1.24)}}
 @keyframes neb-d{0%,100%{transform:translate3d(0,0,0) scale(.9)}50%{transform:translate3d(13vw,-10vh,0) scale(1.18)}}
 @keyframes neb-e{0%,100%{transform:translate3d(0,0,0) scale(1.1)}50%{transform:translate3d(-15vw,-8vh,0) scale(.94)}}
-@keyframes neb-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes neb-stars-far{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(-34px,26px,0)}}
 @keyframes neb-stars-near{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(52px,-38px,0)}}
 @keyframes neb-twinkle-a{0%{opacity:.20}100%{opacity:.40}}
 @keyframes neb-twinkle-b{0%{opacity:.32}100%{opacity:.52}}
 
 @media (prefers-reduced-motion:reduce){
-  .nb,.nb-aurora,.nb-stars{animation:none !important}
+  .nb,.nb-stars{animation:none !important}
 }
 
 /* Контент выше фона */
@@ -328,7 +320,6 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   <span class="nb nb3"></span>
   <span class="nb nb4"></span>
   <span class="nb nb5"></span>
-  <span class="nb-aurora"></span>
   <span class="nb-stars far"></span>
   <span class="nb-stars near"></span>
   <span class="nb-vignette"></span>
@@ -351,7 +342,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </div>
     <h1 class="auth-title">Подключение к базе</h1>
     <p class="auth-desc">Вставьте два значения из вашего проекта Supabase. Это делается один раз — они сохранятся в этом браузере.</p>
-    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v12</div>
+    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v13</div>
     <div class="err" id="setup-err"></div>
     <div class="field">
       <label>Project URL</label>
@@ -773,7 +764,7 @@ const STATUSES = {
   negotiation:'Переговоры', signed:'Подписано', delivered:'Сдано',
   paid:'Оплачено', cancelled:'Отменено'
 };
-const VERSION = 'v12';
+const VERSION = 'v13';
 const LS_DATA = 'ytpanel.data.v1';
 
 const PALETTE = ['#7c7bff','#f5b942','#3ddc97','#ff7b8a','#4fb8f5','#c084fc','#fb923c','#22d3ee'];
