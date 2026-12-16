@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c7bff'/%3E%3Cpath d='M13 10l9 6-9 6z' fill='%23fff'/%3E%3C/svg%3E">
 <title>Панель каналов</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -23,6 +24,8 @@ body{
   -webkit-font-smoothing:antialiased;
 }
 .hidden{display:none !important}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spinner{width:26px;height:26px;border-radius:50%;border:2.5px solid #2a3142;border-top-color:var(--accent);animation:spin .8s linear infinite;margin:0 auto}
 button{font-family:inherit;font-size:inherit;cursor:pointer;border:none;background:none;color:inherit}
 input,select,textarea{font-family:inherit;font-size:14px;color:var(--text)}
 a{color:var(--accent);text-decoration:none}
@@ -226,6 +229,13 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 <body>
 
 <!-- ============ 1. НАСТРОЙКА (первый запуск) ============ -->
+<div id="scr-boot" class="screen-center">
+  <div style="text-align:center">
+    <div class="spinner"></div>
+    <div style="margin-top:15px;color:var(--muted);font-size:13px">Загрузка панели…</div>
+  </div>
+</div>
+
 <div id="scr-setup" class="screen-center hidden">
   <div class="auth-card">
     <div class="brand">
@@ -234,7 +244,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </div>
     <h1 class="auth-title">Подключение к базе</h1>
     <p class="auth-desc">Вставьте два значения из вашего проекта Supabase. Это делается один раз — они сохранятся в этом браузере.</p>
-    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v5 · тёмная тема · история по месяцам</div>
+    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v6 · быстрый старт</div>
     <div class="err" id="setup-err"></div>
     <div class="field">
       <label>Project URL</label>
@@ -511,36 +521,56 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 
 <script>
 window.__err = null;
+window.__cdnFail = 0;
+
 window.addEventListener('error', function (e) {
-  if (window.__err) return;
   if (e && e.target && (e.target.tagName === 'SCRIPT' || e.target.tagName === 'LINK')) { window.__cdnFail = 1; return; }
-  if (e && e.message) window.__err = e.message + (e.lineno ? '  (строка ' + e.lineno + ')' : '');
+  if (e && e.message && !window.__err) window.__err = e.message + (e.lineno ? '  (строка ' + e.lineno + ')' : '');
 }, true);
+
 window.addEventListener('unhandledrejection', function (e) {
   if (!window.__err) window.__err = 'Promise: ' + ((e.reason && e.reason.message) || String(e.reason));
 });
+
+function __bootOk() {
+  var b = document.getElementById('__bootfail');
+  if (b) b.remove();
+}
+window.__bootOk = __bootOk;
 
 function __bootFail(title, text, err) {
   if (document.getElementById('__bootfail')) return;
   var b = document.createElement('div');
   b.id = '__bootfail';
-  b.style.cssText = 'position:fixed;inset:0;background:#f4f5f9;display:flex;align-items:center;justify-content:center;padding:24px;font-family:-apple-system,Segoe UI,Roboto,sans-serif;z-index:99999;overflow:auto';
+  b.style.cssText = 'position:fixed;inset:0;background:#0b0e14;display:flex;align-items:center;justify-content:center;padding:24px;font-family:-apple-system,Segoe UI,Roboto,sans-serif;z-index:99999;overflow:auto';
   b.innerHTML =
-    '<div style="max-width:560px;background:#fff;border:1px solid #e6e8f0;border-radius:14px;padding:26px;box-shadow:0 12px 40px rgba(16,24,40,.08)">' +
-      '<div style="font-size:17px;font-weight:600;margin-bottom:10px;color:#0f172a">' + title + '</div>' +
-      '<div style="font-size:13.5px;color:#6b7688;line-height:1.65">' + text + '</div>' +
-      (err ? '<div style="margin-top:14px;background:#fdf0f0;border:1px solid #f6cccc;border-radius:9px;padding:11px 13px;font-size:12.5px;color:#a81f1f;font-family:monospace;word-break:break-word">' + err.replace(/</g,'&lt;') + '</div>' : '') +
+    '<div style="max-width:540px;background:#141922;border:1px solid #232b39;border-radius:16px;padding:26px;box-shadow:0 24px 70px rgba(0,0,0,.6)">' +
+      '<div style="font-size:17px;font-weight:600;margin-bottom:10px;color:#e8ebf2">' + title + '</div>' +
+      '<div style="font-size:13.5px;color:#8b95a7;line-height:1.65">' + text + '</div>' +
+      (err ? '<div style="margin-top:14px;background:#38191c;border:1px solid #52262a;border-radius:9px;padding:11px 13px;font-size:12.5px;color:#ff9a9a;font-family:monospace;word-break:break-word">' + String(err).replace(/</g,'&lt;') + '</div>' : '') +
+      '<button onclick="location.reload()" style="margin-top:18px;height:38px;padding:0 16px;border-radius:9px;border:none;background:#7c7bff;color:#fff;font-size:14px;font-weight:500;cursor:pointer;font-family:inherit">Обновить страницу</button>' +
     '</div>';
   document.body.appendChild(b);
 }
 
-setTimeout(function () {
-  if (document.querySelector('#scr-setup:not(.hidden),#scr-login:not(.hidden),#scr-app:not(.hidden)')) return;
-  var e = window.__err;
-  __bootFail('Приложение не запустилось',
-    'Ниже — текст ошибки. Пришлите его, и я устраню причину. Заодно попробуйте Ctrl+F5.',
-    e);
-}, 5000);
+/* Сторож: показываем ошибку только если экран загрузки так и висит */
+(function () {
+  var ticks = 0;
+  var timer = setInterval(function () {
+    ticks++;
+    var shown = document.querySelector('#scr-setup:not(.hidden),#scr-login:not(.hidden),#scr-app:not(.hidden)');
+    if (shown) { clearInterval(timer); __bootOk(); return; }
+    if (ticks < 15) return;
+    clearInterval(timer);
+    var boot = document.getElementById('scr-boot');
+    if (!boot || boot.classList.contains('hidden')) return;
+    __bootFail('Сайт не загружается',
+      window.__err
+        ? 'Причина указана ниже.'
+        : 'Скорее всего база отвечает слишком медленно или нет связи с Supabase.',
+      window.__err);
+  }, 1000);
+})();
 </script>
 <script>
 /* ======================= ИНИЦИАЛИЗАЦИЯ ======================= */
