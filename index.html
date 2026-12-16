@@ -196,6 +196,13 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 #toast.err{background:#4a1d20;border-color:#6d2b30}
 
 .set-block{margin-bottom:16px}
+#netbar{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  background:var(--red-soft);border:1px solid #52262a;color:#ff9a9a;
+  padding:11px 15px;border-radius:11px;font-size:13px;margin-bottom:16px;flex-wrap:wrap;
+}
+#netbar span{flex:1;min-width:180px}
+#netbar .btn{background:#2d1417;border-color:#52262a;color:#ffb4b4}
 .set-h{font-size:14px;font-weight:600;margin-bottom:3px}
 .set-d{font-size:12.5px;color:var(--muted);margin-bottom:13px;line-height:1.55}
 .copy-row{display:flex;gap:8px}
@@ -244,7 +251,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
     </div>
     <h1 class="auth-title">Подключение к базе</h1>
     <p class="auth-desc">Вставьте два значения из вашего проекта Supabase. Это делается один раз — они сохранятся в этом браузере.</p>
-    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v6 · быстрый старт</div>
+    <div style="font-size:10.5px;color:#a9b1c1;margin-top:-14px;margin-bottom:16px">автономная сборка · v7 · без зависаний</div>
     <div class="err" id="setup-err"></div>
     <div class="field">
       <label>Project URL</label>
@@ -323,6 +330,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
   </aside>
 
   <main class="main">
+    <div id="netbar" class="hidden"></div>
     <!-- ДАШБОРД -->
     <section id="view-dashboard">
       <div class="page-head">
@@ -668,7 +676,7 @@ let session = null;
 const S = {
   channels: [], deals: [], costs: [], snaps: [], stats: [],
   role: 'viewer', email: '', view: 'dashboard', period: 'month',
-  charts: {}, dealFilter: '', costFilter: '', dashTab: 'money'
+  charts: {}, dealFilter: '', costFilter: '', dashTab: 'money', loadErr: null
 };
 
 /* ======================= КОНФИГ ======================= */
@@ -679,10 +687,22 @@ function getCfg() {
 function saveCfg(c) { localStorage.setItem(LS_CFG, JSON.stringify(c)); }
 
 function showScreen(name) {
-  for (const id of ['scr-setup', 'scr-login', 'scr-app'])
-    document.getElementById(id).classList.add('hidden');
+  for (const id of ['scr-boot', 'scr-setup', 'scr-login', 'scr-app']) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  }
   document.getElementById('scr-' + name).classList.remove('hidden');
+  if (window.__bootOk) window.__bootOk();
 }
+
+/* Обёртка с таймаутом — чтобы зависший запрос не держал белый экран */
+/* Отключаем браузерные блокировки: застрявший lock — частая причина вечной загрузки */
+const lockNoOp = (name, acquireTimeout, fn) => fn();
+
+const withTimeout = (promise, ms) => Promise.race([
+  promise,
+  new Promise((_, rej) => setTimeout(() => rej(new Error('timeout ' + ms + 'ms')), ms))
+]);
 
 /* ======================= ЗАПУСК ======================= */
 (async function boot() {
@@ -695,10 +715,27 @@ function showScreen(name) {
   const cfg = getCfg();
   if (!cfg) return showScreen('setup');
 
-  sb = createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
-  const { data: { session: s } } = await sb.auth.getSession();
+  sb = createClient(cfg.url, cfg.key, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, lock: lockNoOp }
+  });
+
+  /* Даже если база отвечает медленно — через 9 секунд покажем форму входа,
+     а не пустой экран. Сессия подхватится сама при следующей загрузке. */
+  let s = null;
+  try {
+    const r = await withTimeout(sb.auth.getSession(), 9000);
+    s = r && r.data ? r.data.session : null;
+  } catch (e) {
+    console.warn('getSession:', e.message);
+  }
   if (!s) return showScreen('login');
-  await enter(s);
+
+  try {
+    await withTimeout(enter(s), 15000);
+  } catch (e) {
+    console.warn('enter:', e.message);
+    showScreen('login');
+  }
 })();
 
 /* ======================= ВХОД ======================= */
@@ -733,6 +770,7 @@ async function enter(s) {
   document.getElementById('who').innerHTML =
     esc(S.email) + `<span class="role-tag">${S.role === 'owner' ? 'владелец' : 'зритель'}</span>`;
   applyRole();
+  renderAll();
   await loadAll();
   renderAll();
 }
@@ -749,7 +787,7 @@ function loginError(msg) {
 }
 
 /* ======================= ЗАГРУЗКА ДАННЫХ ======================= */
-async function loadAll() {
+async function loadAllRaw() {
   const [ch, dl, cs, sn, stt] = await Promise.all([
     sb.from('channels').select('*').order('created_at', { ascending: true }),
     sb.from('deals').select('*').order('created_at', { ascending: false }),
@@ -765,6 +803,35 @@ async function loadAll() {
   S.snaps = sn.data || [];
   S.stats = stt.error ? [] : (stt.data || []);
   if (stt.error) console.warn('channel_stats:', stt.error.message);
+}
+
+/* Всегда завершается: либо данные, либо баннер с повтором */
+async function loadAll() {
+  try {
+    await withTimeout(loadAllRaw(), 15000);
+    S.loadErr = null;
+  } catch (e) {
+    S.loadErr = (e && e.message && e.message.startsWith('timeout'))
+      ? 'база не ответила за 15 секунд'
+      : ((e && e.message) || 'неизвестная ошибка');
+  }
+  renderNetBar();
+}
+
+function renderNetBar() {
+  const bar = document.getElementById('netbar');
+  if (!bar) return;
+  if (!S.loadErr) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+  bar.classList.remove('hidden');
+  bar.innerHTML = '<span>Данные не загрузились: ' + esc(S.loadErr) + '</span>' +
+    '<button class="btn btn-sm" id="netbar-retry">Повторить</button>';
+}
+
+async function retryLoad() {
+  S.loadErr = null;
+  renderNetBar();
+  await loadAll();
+  renderAll();
 }
 
 /* ======================= СТАТИСТИКА КАНАЛА ======================= */
@@ -1525,6 +1592,7 @@ document.addEventListener('click', async (e) => {
 
   if (el.id === 'btn-add-channel') return channelModal();
   if (el.id === 'btn-add-deal') return dealModal();
+  if (el.id === 'netbar-retry') return retryLoad();
   if (el.id === 'btn-add-cost') return costModal();
 
   if (d.chStats) return statsModal(S.channels.find(c => c.id === d.chStats));
